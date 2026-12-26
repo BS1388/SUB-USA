@@ -1,0 +1,68 @@
+name: Update US VLESS Sub
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      max_minutes:
+        description: 'Max runtime in minutes (1-80)'
+        required: false
+        default: '15'
+        type: string
+      target_us:
+        description: 'Target healthy US configs (0 = unlimited)'
+        required: false
+        default: '0'
+        type: string
+
+concurrency:
+  group: update-us-vless-sub
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Dependencies and Xray
+        run: |
+          pip install requests
+          curl -fL -o xray.zip https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+          unzip -o xray.zip xray
+          chmod +x xray
+
+      - name: Run US VLESS Tester
+        env:
+          SUB_URLS: ${{ secrets.SUB_URLS }}
+          MAX_RUNTIME_MINUTES: ${{ inputs.max_minutes || '15' }}
+          TARGET_US_CONFIGS: ${{ inputs.target_us || '0' }}
+        run: python -u tester.py
+
+      - name: Commit and Push Results
+        run: |
+          cp -f "USA-Vless-[@BS1388].txt" /tmp/out_plain.txt 2>/dev/null || true
+          cp -f "USA-Vless-[@BS1388]_b64.txt" /tmp/out_b64.txt 2>/dev/null || true
+          rm -rf xray xray.zip __pycache__
+          git fetch origin main
+          git reset --hard origin/main
+          [ -f /tmp/out_plain.txt ] && mv -f /tmp/out_plain.txt "USA-Vless-[@BS1388].txt" || true
+          [ -f /tmp/out_b64.txt ] && mv -f /tmp/out_b64.txt "USA-Vless-[@BS1388]_b64.txt" || true
+          touch -- "USA-Vless-[@BS1388].txt" "USA-Vless-[@BS1388]_b64.txt"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan clean_branch
+          git add -A
+          git commit -m "Update US VLESS configs"
+          git branch -D main || true
+          git branch -m main
+          git push -f origin main
